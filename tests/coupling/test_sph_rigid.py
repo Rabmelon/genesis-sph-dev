@@ -169,3 +169,64 @@ def test_coupling_force_wakes_hibernated_link(n_envs, show_viewer):
         scene.step()
     ball_z = ball.get_pos()[..., 2]
     assert (ball_z > 0.15).all(), f"Submerged ball must wake up and float, got z={ball_z}"
+
+
+@pytest.mark.required
+@pytest.mark.debug(True)
+def test_rigid_coupling_with_boundary_particles(show_viewer):
+    DT = 1e-3
+    GRAVITY = 9.81
+    N_STEPS = 50
+
+    scene = gs.Scene(
+        sim_options=gs.options.SimOptions(
+            dt=DT,
+            gravity=(0.0, 0.0, -GRAVITY),
+        ),
+        sph_options=gs.options.SPHOptions(
+            particle_size=0.02,
+            lower_bound=(-0.1, -0.1, 0.0),
+            upper_bound=(0.1, 0.1, 0.16),
+            boundary_friction=0.5,
+        ),
+        viewer_options=gs.options.ViewerOptions(
+            camera_pos=(0.3, -0.3, 0.2),
+            camera_lookat=(0.0, 0.0, 0.06),
+            camera_fov=40,
+        ),
+        show_viewer=show_viewer,
+    )
+    scene.add_entity(
+        morph=gs.morphs.Box(
+            pos=(0.0, 0.0, 0.04),
+            size=(0.2, 0.2, 0.08),
+        ),
+        material=gs.materials.SPH.DruckerPrager(
+            rho=1600.0,
+            E=1e5,
+            nu=0.3,
+            friction_angle=30.0,
+            cohesion=0.0,
+            sampler="regular",
+        ),
+    )
+    # The bottom of the ball starts within the coupling range of the top particle row of the bed
+    ball = scene.add_entity(
+        morph=gs.morphs.Sphere(
+            pos=(0.0, 0.0, 0.112),
+            radius=0.04,
+        ),
+        material=gs.materials.Rigid(
+            rho=200.0,
+        ),
+        vis_mode="collision",
+    )
+    scene.build(n_envs=2)
+
+    ball_z_init = ball.get_pos()[..., 2].clone()
+    for _ in range(N_STEPS):
+        scene.step()
+
+    duration = N_STEPS * DT
+    assert (ball_z_init - ball.get_pos()[..., 2] < 0.5 * (0.5 * GRAVITY * duration**2)).all()
+    assert (ball.get_vel()[..., 2].abs() < 0.25 * GRAVITY * duration).all()

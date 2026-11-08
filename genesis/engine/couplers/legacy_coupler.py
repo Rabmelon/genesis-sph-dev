@@ -78,15 +78,17 @@ class LegacyCoupler(RBC):
             )
 
         if self._rigid_sph:
+            # The coupler builds before the scene counts as built, while the 'n_particles_total' property still sums the
+            # entities alone. The count the solver resolved at build includes its boundary particles.
             self.sph_rigid_normal = qd.Vector.field(
                 3,
                 dtype=gs.qd_float,
-                shape=(self.sph_solver.n_particles_total, self.rigid_solver.n_geoms_, self.sph_solver._B),
+                shape=(self.sph_solver._n_particles_total, self.rigid_solver.n_geoms_, self.sph_solver._B),
             )
             self.sph_rigid_normal_reordered = qd.Vector.field(
                 3,
                 dtype=gs.qd_float,
-                shape=(self.sph_solver.n_particles_total, self.rigid_solver.n_geoms_, self.sph_solver._B),
+                shape=(self.sph_solver._n_particles_total, self.rigid_solver.n_geoms_, self.sph_solver._B),
             )
 
         if self._rigid_pbd:
