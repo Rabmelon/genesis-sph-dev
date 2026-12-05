@@ -51,8 +51,10 @@ class DruckerPrager(Elastic):
         cone_denominator = math.sqrt(9.0 + 12.0 * tan_phi**2)
         self.alpha_phi = tan_phi / cone_denominator
         self.k_c = 3.0 * self.cohesion / cone_denominator
-        # The dilation denominator carries the friction angle, like the friction term does
-        self.alpha_psi = math.tan(math.radians(self.dilation_angle)) / cone_denominator
+        # The dilation term follows the cone match on the dilation angle, which gives the Mohr-Coulomb dilatancy
+        # sin(psi) under plane-strain plastic flow
+        tan_psi = math.tan(math.radians(self.dilation_angle))
+        self.alpha_psi = tan_psi / math.sqrt(9.0 + 12.0 * tan_psi**2)
         # Lateral stress coefficient of the stress-diffusion gravity correction, from the Jaky relation
         self.K0 = 1.0 - math.sin(friction_angle)
         self.update_stress = self._update_stress_drucker_prager

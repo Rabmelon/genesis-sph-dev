@@ -836,7 +836,10 @@ def test_drucker_prager_dilation_angle_drives_volumetric_plastic_strain(show_vie
     #   d_eps_p_vol = tr(sigma_trial - sigma_new) / (3 K) = 3 alpha_psi d_lambda,
     #   d_eps_p_eq = sqrt(2/3) |dev(sigma_trial - sigma_new)| / (2 G) = d_lambda / sqrt(3),
     # so their ratio is 3 sqrt(3) alpha_psi. A shear-driven plastic step therefore dilates, and the equivalent
-    # plastic strain is what the solver accumulates into eps_p.
+    # plastic strain is what the solver accumulates into eps_p. Under plane-strain plastic flow (zero out-of-plane
+    # plastic strain), the same flow rule gives the dilatancy
+    #   d_eps_p_vol / (d_eps_1 - d_eps_3) = 3 alpha_psi / sqrt(1 - 3 alpha_psi^2),
+    # which the Mohr-Coulomb flow rule sets to sin(psi).
     friction_angle = 30.0
     dilation_angle = 20.0
     initial_state = np.array([[-1e5, 1e5, 0.0], [1e5, -1e5, 0.0], [0.0, 0.0, -1e5]], dtype=gs.np_float)
@@ -887,7 +890,9 @@ def test_drucker_prager_dilation_angle_drives_volumetric_plastic_strain(show_vie
     tan_phi = np.tan(np.radians(friction_angle))
     cone_denominator = np.sqrt(9.0 + 12.0 * tan_phi**2)
     alpha_phi = tan_phi / cone_denominator
-    alpha_psi = np.tan(np.radians(dilation_angle)) / cone_denominator
+    # Solve the plane-strain Mohr-Coulomb dilatancy relation for alpha_psi
+    sin_psi = np.sin(np.radians(dilation_angle))
+    alpha_psi = sin_psi / np.sqrt(9.0 + 3.0 * sin_psi**2)
     bulk_modulus = material.E / (3.0 * (1.0 - 2.0 * material.nu))
     shear_modulus = material.E / (2.0 * (1.0 + material.nu))
 
@@ -904,14 +909,15 @@ def test_drucker_prager_dilation_angle_drives_volumetric_plastic_strain(show_vie
     yield_after = np.linalg.norm(deviator_after) / np.sqrt(2.0) + 3.0 * alpha_phi * mean_after
     assert abs(yield_after) < 0.1
 
-    # The plastic volumetric strain is positive, and it stands to the accumulated equivalent plastic strain in the
-    # 3 sqrt(3) alpha_psi ratio the flow rule prescribes
+    # The plastic volumetric strain is positive, and its ratio to the accumulated equivalent plastic strain identifies
+    # alpha_psi, whose plane-strain dilatancy matches the Mohr-Coulomb one
     eps_p_vol = np.trace(initial_state - sigma) / (3.0 * bulk_modulus)
     assert eps_p > 0.0
     assert_allclose(eps_p, consistency / np.sqrt(3.0), tol=1e-4)
     assert eps_p_vol > 0.0
     assert_allclose(eps_p_vol, 3.0 * alpha_psi * consistency, tol=1e-4)
-    assert_allclose(eps_p_vol / eps_p, 3.0 * np.sqrt(3.0) * alpha_psi, tol=1e-4)
+    dilatancy_ratio = eps_p_vol / eps_p
+    assert_allclose(np.sqrt(3.0) * dilatancy_ratio / np.sqrt(9.0 - dilatancy_ratio**2), sin_psi, tol=1e-4)
 
 
 @pytest.mark.required
