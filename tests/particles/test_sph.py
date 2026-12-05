@@ -733,9 +733,9 @@ def test_stress_diffusion_relaxes_stress_discontinuity(show_viewer):
 @pytest.mark.required
 def test_drucker_prager_projects_stress_onto_yield_surface(show_viewer):
     # The return mapping has three outcomes for a stress state outside the cone: an elastic one when the state is
-    # inside, a radial scaling of the deviator onto the cone, and the apex projection that caps the mean stress when
-    # the cohesion has nothing left to hold. A cohesionless material at the apex has no tensile strength at all, and a
-    # cohesive one is left with the uniaxial tensile strength cohesion / tan(phi) over the whole state, on every cone.
+    # inside, a radial scaling of the deviator onto the cone, and the apex projection that caps the mean stress when the
+    # cohesion has nothing left to hold. A cohesionless material at the apex has no tensile strength at all, and a
+    # cohesive one is left with the isotropic tensile strength cohesion / tan(phi) over the whole state, on every cone.
     box_center = np.array([0.0, 0.0, 0.2])
     box_size = 0.08
     friction_angle = 30.0
@@ -850,17 +850,17 @@ def test_drucker_prager_projects_stress_onto_yield_surface(show_viewer):
     # The cemented material is still inside its cone, so its stress is left untouched
     assert_allclose(sigma[cemented_slice], confined_state, atol=1.0)
 
-    # Each triaxial cone matches the Mohr-Coulomb surface on its own stress path, so the returned states satisfy the
-    # Mohr-Coulomb criterion exactly
+    # With a zero dilation angle, the radial return keeps the Lode angle and the mean stress, so each returned state
+    # stays on the stress path of its triaxial cone, where the cone matches the Mohr-Coulomb surface exactly
     for triaxial_slice in (compression_slice, extension_slice):
         principal_stresses = np.linalg.eigvalsh(sigma[triaxial_slice])
         sigma_major, sigma_minor = principal_stresses[:, -1], principal_stresses[:, 0]
-        mohr_coulomb = (
+        mohr_coulomb_residual = (
             (sigma_major - sigma_minor) / 2.0
             + (sigma_major + sigma_minor) / 2.0 * np.sin(np.radians(friction_angle))
             - cohesion * np.cos(np.radians(friction_angle))
         )
-        assert np.abs(mohr_coulomb).max() < 0.1
+        assert np.abs(mohr_coulomb_residual).max() < 0.1
 
     # A tensile state is projected onto the apex of each material
     solver.particles.sigma.from_numpy(np.broadcast_to(tensile_state, qd_to_numpy(solver.particles.sigma).shape).copy())
@@ -888,7 +888,7 @@ def test_drucker_prager_dilation_angle_drives_volumetric_plastic_strain(show_vie
     # so their ratio is 3 sqrt(3) alpha_psi. A shear-driven plastic step therefore dilates, and the equivalent
     # plastic strain is what the solver accumulates into eps_p. Under plane-strain plastic flow (zero out-of-plane
     # plastic strain), the same flow rule gives the dilatancy
-    #   d_eps_p_vol / (d_eps_1 - d_eps_3) = 3 alpha_psi / sqrt(1 - 3 alpha_psi^2),
+    #   d_eps_p_vol / (d_eps_p_1 - d_eps_p_3) = 3 alpha_psi / sqrt(1 - 3 alpha_psi^2),
     # which the Mohr-Coulomb flow rule sets to sin(psi). Under triaxial compression, the Mohr-Coulomb flow rule sets
     # the ratio d_eps_p_vol / d_eps_p_eq itself to 6 sin(psi) / (3 - sin(psi)).
     friction_angle = 30.0
@@ -951,12 +951,12 @@ def test_drucker_prager_dilation_angle_drives_volumetric_plastic_strain(show_vie
     solver._kernel_copy_from_reordered(0)
 
     # Every particle carries the same uniform trial state, so the response of each entity is read as a mean
-    sigma_particles = qd_to_numpy(solver.particles.sigma, transpose=True)[0]
-    eps_p_particles = qd_to_numpy(solver.particles.eps_p, transpose=True)[0]
+    particles_sigma = qd_to_numpy(solver.particles.sigma, transpose=True)[0]
+    particles_eps_p = qd_to_numpy(solver.particles.eps_p, transpose=True)[0]
     granular_slice = slice(granular.particle_start, granular.particle_end)
     compression_slice = slice(granular_compression.particle_start, granular_compression.particle_end)
-    sigma = sigma_particles[granular_slice].mean(axis=0)
-    eps_p = eps_p_particles[granular_slice].mean()
+    sigma = particles_sigma[granular_slice].mean(axis=0)
+    eps_p = particles_eps_p[granular_slice].mean()
 
     tan_phi = np.tan(np.radians(friction_angle))
     cone_denominator = np.sqrt(9.0 + 12.0 * tan_phi**2)
@@ -991,9 +991,9 @@ def test_drucker_prager_dilation_angle_drives_volumetric_plastic_strain(show_vie
     assert_allclose(np.sqrt(3.0) * dilatancy_ratio / np.sqrt(9.0 - dilatancy_ratio**2), sin_psi, tol=1e-4)
 
     # The triaxial compression cone dilates at the Mohr-Coulomb rate of triaxial compression
-    sigma_compression = sigma_particles[compression_slice].mean(axis=0)
+    sigma_compression = particles_sigma[compression_slice].mean(axis=0)
     eps_p_vol_compression = np.trace(initial_state - sigma_compression) / (3.0 * bulk_modulus)
-    eps_p_compression = eps_p_particles[compression_slice].mean()
+    eps_p_compression = particles_eps_p[compression_slice].mean()
     assert_allclose(eps_p_vol_compression / eps_p_compression, 6.0 * sin_psi / (3.0 - sin_psi), tol=1e-4)
 
 

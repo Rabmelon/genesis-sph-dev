@@ -16,10 +16,10 @@ class DruckerPrager(Elastic):
     The Drucker-Prager elasto-plastic material class for SPH.
 
     The material is ideal plastic (no hardening or softening) and follows the Drucker-Prager cone, with cohesion and
-    friction carried by the yield function `sqrt(J2) + alpha_phi * I1 - k_c`. The cone matches the Mohr-Coulomb
-    strength of the friction angle and the cohesion on the stress path that `cone` selects. The return mapping scales
-    the deviatoric stress onto the surface, and a stress state past the apex is projected onto it, which leaves a
-    cohesionless material with no tensile mean stress.
+    friction carried by the yield function `sqrt(J2) + alpha_phi * I1 - k_c`. The cone approximates the Mohr-Coulomb
+    strength of the friction angle and the cohesion, and `cone` sets the stress path where the two match and the sign of
+    the error on the other paths. The return mapping scales the deviatoric stress onto the surface, and a stress state
+    past the apex is projected onto it, which caps the mean stress of a cohesionless material at zero.
 
     Parameters
     ----------
@@ -37,10 +37,16 @@ class DruckerPrager(Elastic):
     cone : str, optional
         Stress path on which the strength matches the Mohr-Coulomb strength of the friction angle and the cohesion
         ('plane_strain', 'triaxial_compression', 'triaxial_extension'). On other stress paths the strength differs from
-        the Mohr-Coulomb one, so pick the path that dominates the failure: 'plane_strain' for slopes and walls,
-        'triaxial_compression' for heaps, axisymmetric collapse and footings, and 'triaxial_extension' for passive
-        pressure and uplift. On 'triaxial_compression', a cohesionless material with a friction angle above 36.87
-        degrees can carry some tension. Default is 'plane_strain'.
+        the Mohr-Coulomb one, so pick the path that dominates the failure: 'plane_strain' for long slopes and retaining
+        walls, 'triaxial_compression' for heaps, axisymmetric collapse and footings, and 'triaxial_extension' for
+        uplift. 'plane_strain' is the inscribed cone: its strength is at or below the Mohr-Coulomb one on every stress
+        path, and it equals the Mohr-Coulomb one in plane strain only when the dilation angle equals the friction angle.
+        'triaxial_compression' is the circumscribed cone: its strength is at or above the Mohr-Coulomb one on every
+        stress path. 'triaxial_extension' is close to the Mohr-Coulomb strength in extension and below it in
+        compression. At a friction angle of 30 degrees, the deviatoric strength at a given mean stress departs from the
+        Mohr-Coulomb one by -31% to 0% on 'plane_strain', 0% to +44% on 'triaxial_compression', and -29% to +3% on
+        'triaxial_extension'. On 'triaxial_compression', a cohesionless material with a friction angle above 36.87
+        degrees can carry tension along one axis while the two others stay compressive. Default is 'plane_strain'.
     """
 
     friction_angle: Annotated[ValidFloat, Field(gt=0.0, lt=90.0)] = 30.0
@@ -57,8 +63,8 @@ class DruckerPrager(Elastic):
         super().model_post_init(context)
         friction_angle = math.radians(self.friction_angle)
         dilation_angle = math.radians(self.dilation_angle)
-        # The dilation term follows the cone match on the dilation angle, which gives the Mohr-Coulomb dilatancy of the
-        # dilation angle under plastic flow along the stress path of the cone
+        # alpha_psi applies the cone match of alpha_phi to the dilation angle, so plastic flow along the stress path of
+        # the cone has the Mohr-Coulomb dilatancy
         if self.cone == "plane_strain":
             tan_phi = math.tan(friction_angle)
             cone_denominator = math.sqrt(9.0 + 12.0 * tan_phi**2)
