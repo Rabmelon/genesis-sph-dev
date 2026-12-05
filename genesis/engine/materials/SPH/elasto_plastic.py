@@ -1,5 +1,5 @@
 import math
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import quadrants as qd
 from pydantic import Field
@@ -15,10 +15,11 @@ class DruckerPrager(Elastic):
     """
     The Drucker-Prager elasto-plastic material class for SPH.
 
-    The material is ideal plastic (no hardening or softening) and follows the plane-strain cone of the
-    Drucker-Prager surface, with cohesion and friction carried by the yield function `sqrt(J2) + alpha_phi * I1 - k_c`.
-    The return mapping scales the deviatoric stress onto the surface, and a stress state past the apex is projected
-    onto it, which leaves a cohesionless material with no tensile strength.
+    The material is ideal plastic (no hardening or softening) and follows the Drucker-Prager cone, with cohesion and
+    friction carried by the yield function `sqrt(J2) + alpha_phi * I1 - k_c`. The cone matches the Mohr-Coulomb
+    strength of the friction angle and the cohesion on the stress path that `cone` selects. The return mapping scales
+    the deviatoric stress onto the surface, and a stress state past the apex is projected onto it, which leaves a
+    cohesionless material with no tensile mean stress.
 
     Parameters
     ----------
@@ -33,11 +34,19 @@ class DruckerPrager(Elastic):
         Dilation angle in degrees, from 0 to 90. A positive value makes the material expand while it yields, which
         raises the pressure of a confined material, and it commonly destabilizes a long-running flow. Zero keeps the
         volume constant during plastic flow. Default is 0.0.
+    cone : str, optional
+        Stress path on which the strength matches the Mohr-Coulomb strength of the friction angle and the cohesion
+        ('plane_strain', 'triaxial_compression', 'triaxial_extension'). On other stress paths the strength differs from
+        the Mohr-Coulomb one, so pick the path that dominates the failure: 'plane_strain' for slopes and walls,
+        'triaxial_compression' for heaps, axisymmetric collapse and footings, and 'triaxial_extension' for passive
+        pressure and uplift. On 'triaxial_compression', a cohesionless material with a friction angle above 36.87
+        degrees can carry some tension. Default is 'plane_strain'.
     """
 
     friction_angle: Annotated[ValidFloat, Field(gt=0.0, lt=90.0)] = 30.0
     cohesion: NonNegativeFloat = 0.0
     dilation_angle: Annotated[ValidFloat, Field(ge=0.0, lt=90.0)] = 0.0
+    cone: Literal["plane_strain", "triaxial_compression", "triaxial_extension"] = "plane_strain"
 
     # Derived yield-surface parameters, set in model_post_init.
     alpha_phi: ValidFloat = Field(default=0.0, exclude=True)
@@ -47,14 +56,26 @@ class DruckerPrager(Elastic):
     def model_post_init(self, context: Any) -> None:
         super().model_post_init(context)
         friction_angle = math.radians(self.friction_angle)
-        tan_phi = math.tan(friction_angle)
-        cone_denominator = math.sqrt(9.0 + 12.0 * tan_phi**2)
-        self.alpha_phi = tan_phi / cone_denominator
-        self.k_c = 3.0 * self.cohesion / cone_denominator
-        # The dilation term follows the cone match on the dilation angle, which gives the Mohr-Coulomb dilatancy
-        # sin(psi) under plane-strain plastic flow
-        tan_psi = math.tan(math.radians(self.dilation_angle))
-        self.alpha_psi = tan_psi / math.sqrt(9.0 + 12.0 * tan_psi**2)
+        dilation_angle = math.radians(self.dilation_angle)
+        # The dilation term follows the cone match on the dilation angle, which gives the Mohr-Coulomb dilatancy of the
+        # dilation angle under plastic flow along the stress path of the cone
+        if self.cone == "plane_strain":
+            tan_phi = math.tan(friction_angle)
+            cone_denominator = math.sqrt(9.0 + 12.0 * tan_phi**2)
+            self.alpha_phi = tan_phi / cone_denominator
+            self.k_c = 3.0 * self.cohesion / cone_denominator
+            tan_psi = math.tan(dilation_angle)
+            self.alpha_psi = tan_psi / math.sqrt(9.0 + 12.0 * tan_psi**2)
+        else:
+            # The cone passes through the compression meridian (3 - sin) or the extension meridian (3 + sin) of the
+            # Mohr-Coulomb pyramid
+            meridian_sign = -1.0 if self.cone == "triaxial_compression" else 1.0
+            sin_phi = math.sin(friction_angle)
+            cone_denominator = math.sqrt(3.0) * (3.0 + meridian_sign * sin_phi)
+            self.alpha_phi = 2.0 * sin_phi / cone_denominator
+            self.k_c = 6.0 * self.cohesion * math.cos(friction_angle) / cone_denominator
+            sin_psi = math.sin(dilation_angle)
+            self.alpha_psi = 2.0 * sin_psi / (math.sqrt(3.0) * (3.0 + meridian_sign * sin_psi))
         # Lateral stress coefficient of the stress-diffusion gravity correction, from the Jaky relation
         self.K0 = 1.0 - math.sin(friction_angle)
         self.update_stress = self._update_stress_drucker_prager
