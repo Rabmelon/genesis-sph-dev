@@ -38,15 +38,17 @@ class DruckerPrager(Elastic):
         Stress path on which the strength matches the Mohr-Coulomb strength of the friction angle and the cohesion
         ('plane_strain', 'triaxial_compression', 'triaxial_extension'). On other stress paths the strength differs from
         the Mohr-Coulomb one, so pick the path that dominates the failure: 'plane_strain' for long slopes and retaining
-        walls, 'triaxial_compression' for heaps, axisymmetric collapse and footings, and 'triaxial_extension' for
-        uplift. 'plane_strain' is the inscribed cone: its strength is at or below the Mohr-Coulomb one on every stress
-        path, and it equals the Mohr-Coulomb one in plane strain only when the dilation angle equals the friction angle.
-        'triaxial_compression' is the circumscribed cone: its strength is at or above the Mohr-Coulomb one on every
-        stress path. 'triaxial_extension' is close to the Mohr-Coulomb strength in extension and below it in
-        compression. At a friction angle of 30 degrees, the deviatoric strength at a given mean stress departs from the
-        Mohr-Coulomb one by -31% to 0% on 'plane_strain', 0% to +44% on 'triaxial_compression', and -29% to +3% on
-        'triaxial_extension'. On 'triaxial_compression', a cohesionless material with a friction angle above 36.87
-        degrees can carry tension along one axis while the two others stay compressive. Default is 'plane_strain'.
+        walls, 'triaxial_compression' for heaps and footings, and 'triaxial_extension' for uplift. A flow that mixes
+        stress paths, such as a column collapse, has no single matching cone: 'plane_strain' gives the longest runout
+        and 'triaxial_compression' the shortest. 'plane_strain' is the inscribed cone: its strength is at or below the
+        Mohr-Coulomb one on every stress path, and it equals the Mohr-Coulomb one in plane strain only when the dilation
+        angle equals the friction angle. 'triaxial_compression' is the circumscribed cone: its strength is at or above
+        the Mohr-Coulomb one on every stress path. 'triaxial_extension' is close to the Mohr-Coulomb strength in
+        extension and below it in compression. At a friction angle of 30 degrees, the deviatoric strength at a given
+        mean stress departs from the Mohr-Coulomb one by -31% to 0% on 'plane_strain', 0% to +44% on
+        'triaxial_compression', and -29% to +3% on 'triaxial_extension'. On 'triaxial_compression', a cohesionless
+        material with a friction angle above 36.87 degrees can carry tension along one axis while the two others stay
+        compressive. Default is 'plane_strain'.
     """
 
     friction_angle: Annotated[ValidFloat, Field(gt=0.0, lt=90.0)] = 30.0
